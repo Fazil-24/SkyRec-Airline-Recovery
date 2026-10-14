@@ -122,3 +122,58 @@ Each entry records the context, the options considered, the choice and the busin
 - **Context:** Holds and vouchers change inventory, while demos and the baseline comparison need identical starting conditions.
 - **Choice:** The MCP servers read `SKYREC_DB_PATH`. Each run copies the seeded database to `runs/<run_id>/skyrec.db` and launches its servers against that copy.
 - **Business reason:** Runs are isolated and reproducible, and each run folder is a complete audit package: inputs, ledger, logs and the final inventory state.
+
+## D-018 Agents use the official MCP client directly; busy servers run as small process pools
+
+- **Context:** Agents call Gemini through `google-genai` (D-003), not LangChain, so `langchain-mcp-adapters` added a layer we did not use. Profiling also showed that about 20 ms of every ~25 ms tool call went on the MCP client re-validating results against their JSON schema.
+- **Choice:**
+  - **Client:** one `mcp.ClientSession` per server per run (`core/toolbox.py`). The adapter dependency is removed, which supersedes D-004's reason for it; `mcp<2` stays pinned.
+  - **Validation:** the client's duplicate schema re-check is skipped, because every result is loaded into the same Pydantic models the server emits.
+  - **Pools:** `bookings` runs as 3 processes and `hotels` as 2.
+  - **SQLite:** servers keep one connection each, in WAL mode.
+- **Result:** reads fell from 16 ms to 6.6 ms per call and writes from about 60 ms to 3 ms. A full 3,435-booking run went from 8 minutes to about 1–2.
+- **Business reason:** The duty manager gets the full plan within a couple of minutes of the NOTAM. The MCP boundary is kept: the swap-in-real-systems story (D-010) costs nothing in speed.
+
+## D-019 Every LLM step has a rules fallback
+
+- **Context:** Gemini can be rate-limited, time out or return invalid JSON, and a recruiter may run the app with no key at all.
+- **Choice:** Each agent catches `LLMUnavailable` and degrades as follows:
+  - **Sensing:** parses the ICAO B)/C) fields.
+  - **Impact:** writes a templated summary.
+  - **Rebooking:** proposes the earliest compliant seat within 72h and escalates it.
+  - **Comms:** uses reviewed EN/AR/HI templates.
+  - **Supervisor:** takes the guard's default step.
+
+  Fallback decisions are logged as `decided_by="rules"` with the reason. `make run-cli ARGS=--offline` exercises this path, and a test asserts it.
+- **Business reason:** An LLM outage slows the recovery down; it never stops it. Ops leaders ask about this first.
+
+## D-020 PII minimisation: names, phones and emails never go to the LLM
+
+- **Choice:**
+  - **Exception cases** reach Gemini as pax IDs, ages, cabin, assistance codes and transit flags only.
+  - **Supervisor** sees aggregate counts only.
+  - **Comms templates** use placeholders, and code fills in names, flights and times.
+  - **Test:** a graph test asserts that no prompt contains a passenger name or email.
+- **Business reason:** This keeps the prototype on the right side of UAE PDPL and GDPR thinking from day one. Templates also make wording consistent and reviewable, and they stop the model from inventing a flight number or amount.
+
+## D-021 A newly published NOTAM always forces a sensing pass (found by testing)
+
+- **Context:** The first version of the guard offered the supervisor a choice between "sensing" and "approval" when a new notice appeared. The graph test showed a supervisor could legally keep approving plans against a superseded closure window.
+- **Choice:** When a new notice is published, the only legal next step is `sensing`, unless the duty manager has already approved work that must be secured first. The supervisor can still add instructions. Impact then invalidates every plan that departs inside the new window, and those passengers are re-planned (versioned in the ledger) before more approvals.
+- **Business reason:** Acting on stale closure information is the most expensive error in a disruption. It is now impossible by construction, not merely unlikely.
+
+## D-022 Comms writes one template per language and situation, plus a fixed phrase table for entitlements
+
+- **Choice:** Gemini Flash-Lite writes about 9 templates in total (EN/AR/HI × hotel / home / same-day), validated for allowed and required placeholders and cached for later approval rounds. Entitlement lines come from a reviewed EN/AR/HI phrase table, so every entitlement is always stated (FA-CARE-8.3). One message goes to each booking's lead passenger after fulfilment.
+- **Business reason:** About 9 LLM calls instead of about 3,000 per run. Messages are consistent, legally reviewable and in the passenger's own language.
+
+## D-023 Escalated plans need an individual human approval
+
+- **Choice:** Approving a batch approves its routine plans only. Escalated plans (FA-CARE-9.x, 3.4) stay with the duty manager until they are approved by name or edited. Edits move the whole booking to another flight and re-derive the care entitlements automatically.
+- **Business reason:** Bulk approval speeds up the 90% of routine cases without rubber-stamping the cases policy reserves for human judgement.
+
+## D-024 The ledger lives outside the graph state, with deterministic IDs
+
+- **Context:** LangGraph re-executes the interrupted node on resume, and checkpointing about 16,000 decisions in state would bloat every checkpoint.
+- **Choice:** Agents write `Decision` rows straight to `runs/ledger.db` and `runs/<run_id>/ledger.jsonl`. IDs are hashes of (run, agent, subject, version), and inserts are `OR IGNORE`, so a re-executed node cannot duplicate rows. This part of Phase 4 was built early because every agent needs it.
+- **Business reason:** There is one audit trail per decision, even across pauses, retries and restarts.

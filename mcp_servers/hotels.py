@@ -9,6 +9,7 @@ from mcp_servers.db import connect, now_iso, party, rooms_needed, stable_id
 
 mcp = FastMCP(
     "hotels",
+    log_level="WARNING",
     instructions="Falcon Air hotel and voucher desk. hold_* and issue_* are write actions: call only after approval.",
 )
 

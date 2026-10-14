@@ -8,7 +8,11 @@ from core.models import ClosureNotice, Flight, FlightDetail
 from core.scenario import iso, to_gst
 from mcp_servers.db import connect
 
-mcp = FastMCP("ops_data", instructions="Falcon Air operations data: NOTAMs and flight schedule. Times are GST (UTC+4).")
+mcp = FastMCP(
+    "ops_data",
+    log_level="WARNING",
+    instructions="Falcon Air operations data: NOTAMs and flight schedule. Times are GST (UTC+4).",
+)
 
 FLIGHT_SQL = """
 SELECT f.*, c.name AS carrier_name FROM flights f JOIN carriers c ON c.code = f.carrier

@@ -146,3 +146,156 @@ class MealVoucher(BaseModel):
     pnr: str
     amount_aed: int
     status: Literal["issued", "already_issued"]
+
+
+# === Agent I/O ===========================================================================================
+
+DecidedBy = Literal["rules", "llm", "human"]
+Step = Literal["sensing", "impact", "rebooking", "care", "approval", "fulfil", "comms", "end"]
+
+
+class Decision(BaseModel):
+    """One row of the decision ledger: who decided what, why, under which policy, at what cost."""
+
+    decision_id: str
+    run_id: str
+    agent: str
+    subject: str = Field(description="flight number, PNR or batch id")
+    decision: str
+    inputs_summary: str = ""
+    rationale: str = ""
+    policy_citations: list[str] = []
+    alternatives_considered: list[str] = []
+    confidence: float = 1.0
+    decided_by: DecidedBy = "rules"
+    business_value: str = ""
+    tokens_in: int = 0
+    tokens_out: int = 0
+    latency_ms: int = 0
+    cost_usd: float = 0.0
+    created_at: datetime | None = None
+
+
+class DisruptionEvent(BaseModel):
+    notice_id: str = Field(description="ID of the notice this event is based on")
+    airport: str = Field(description="IATA code of the affected airport, e.g. AUH")
+    start: datetime = Field(description="Closure start, ISO-8601 with offset")
+    end: datetime = Field(description="Closure end, ISO-8601 with offset")
+    cause: str = Field(description="Short neutral description of the cause")
+    confidence: float = Field(ge=0, le=1)
+    supersedes: str | None = Field(default=None, description="Notice ID this one revises, if any")
+    notes: str = Field(default="", description="Ambiguities a duty manager should know about")
+
+
+class SupervisorDecision(BaseModel):
+    next_step: Step
+    reason: str = Field(description="One or two sentences, written for the duty manager")
+    instructions: str = Field(default="", description="Optional guidance passed to the next agent")
+    briefing: str = Field(default="", description="Optional note shown to the duty manager in the approval queue")
+    confidence: float = Field(ge=0, le=1, default=0.8)
+
+
+class ImpactSummary(BaseModel):
+    summary: list[str] = Field(description="Exactly three short lines for the duty manager", min_length=3, max_length=3)
+
+
+class PriorityAssessment(BaseModel):
+    tier: int = Field(ge=1, le=6, description="FA-CARE-2.1 priority group")
+    score: float
+    reasons: list[str]
+
+
+class Assignment(BaseModel):
+    flight_no: str
+    cabin: Cabin
+    pax_ids: list[str]
+    origin: str = Field(default="AUH", description="Departure airport; filled by code from the flight record")
+
+
+class Entitlement(BaseModel):
+    kind: Literal["hotel", "meal", "transport", "lounge", "assistance", "miles", "escort"]
+    description: str
+    amount_aed: int = 0
+    hotel_id: str | None = None
+    nights: int = 0
+    clause: str
+
+
+class Plan(BaseModel):
+    """Recovery plan for one booking (PNR)."""
+
+    pnr: str
+    original_flight: str
+    original_dep: datetime
+    destination: str
+    party_size: int
+    cabin: Cabin
+    language: Language
+    priority: PriorityAssessment
+    assignments: list[Assignment] = []
+    new_dep: datetime | None = None
+    entitlements: list[Entitlement] = []
+    care_cost_aed: int = 0
+    escalations: list[str] = Field(default=[], description="Clause IDs that require a human decision")
+    decided_by: DecidedBy = "rules"
+    rationale: str = ""
+    status: Literal["draft", "approved", "escalated", "fulfilled", "notified", "failed"] = "draft"
+    batch_id: str | None = None
+    hold_refs: list[str] = []
+    version: int = 1
+
+    @property
+    def needs_human(self) -> bool:
+        return bool(self.escalations)
+
+
+class ExceptionChoice(BaseModel):
+    pnr: str
+    action: Literal["rebook", "split", "escalate"]
+    assignments: list[Assignment] = Field(default=[], description="Empty when action is escalate")
+    rationale: str
+    alternatives_considered: list[str] = []
+    confidence: float = Field(ge=0, le=1)
+
+
+class ExceptionBatchResult(BaseModel):
+    choices: list[ExceptionChoice]
+
+
+class ApprovalBatch(BaseModel):
+    batch_id: str
+    title: str
+    tier: int
+    pnrs: list[str]
+    escalated_pnrs: list[str] = []
+    status: Literal["pending", "approved", "escalated", "partial"] = "pending"
+
+
+class PlanEdit(BaseModel):
+    pnr: str
+    flight_no: str
+    cabin: Cabin | None = None
+    note: str = ""
+
+
+class BatchDecision(BaseModel):
+    batch_id: str
+    action: Literal["approve", "escalate"]
+    edits: list[PlanEdit] = []
+    approve_escalated: list[str] = Field(default=[], description="Escalated PNRs the human explicitly approves")
+    approver: str = "duty_manager"
+    note: str = ""
+
+
+class MessageTemplate(BaseModel):
+    subject: str
+    body: str = Field(description="Message body using {placeholders} only from the allowed list")
+
+
+class OutboundMessage(BaseModel):
+    pnr: str
+    language: Language
+    segment: str
+    channel: Literal["sms_email"] = "sms_email"
+    subject: str
+    body: str

@@ -12,7 +12,9 @@ from core.scenario import ALT_AIRPORT, HUB, iso, to_gst
 from mcp_servers.db import connect, now_iso, party, stable_id
 
 mcp = FastMCP(
-    "bookings", instructions="Falcon Air reservations. hold_seat is a write action: call only after approval."
+    "bookings",
+    log_level="WARNING",
+    instructions="Falcon Air reservations. hold_seat is a write action: call only after approval.",
 )
 
 MIN_CONNECT = timedelta(minutes=90)  # FA-CARE-3.6

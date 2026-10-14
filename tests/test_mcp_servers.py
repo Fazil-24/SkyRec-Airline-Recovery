@@ -5,9 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from langchain_mcp_adapters.client import MultiServerMCPClient
 
-from core.mcp_client import connections
 from core.models import (
     ClosureNotice,
     Flight,
@@ -154,23 +152,3 @@ async def test_hotels_tools_and_idempotency(fresh_db: Path) -> None:
         assert v1["voucher_id"] == v2["voucher_id"] and v2["status"] == "already_issued"
         with pytest.raises(ToolError, match="already issued"):
             await s.call("issue_meal_voucher", pnr=pnr, amount_aed=200)
-
-
-async def test_langchain_adapter_loads_all_tools(seeded_db: Path) -> None:
-    """The path agents use: MultiServerMCPClient -> LangChain tools."""
-    client = MultiServerMCPClient(connections(seeded_db))
-    tools = {t.name: t for t in await client.get_tools()}
-    assert set(tools) == {
-        "get_closure_notices",
-        "list_flights",
-        "get_flight",
-        "list_passengers",
-        "get_itinerary",
-        "find_rebooking_options",
-        "hold_seat",
-        "find_rooms",
-        "hold_rooms",
-        "issue_meal_voucher",
-    }
-    out = await tools["get_flight"].ainvoke({"flight_no": "FA901/02SEP"})
-    assert "FA901/02SEP" in str(out)

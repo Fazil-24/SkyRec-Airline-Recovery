@@ -3,7 +3,7 @@
 A multi-agent disruption-recovery copilot for **Falcon Air** (a fictional airline), built with Gemini, LangGraph, MCP and Streamlit.
 When the AUH hub's airspace closes at short notice, SkyRec finds the affected passengers, ranks them by risk, plans rebooking and care with policy citations, and waits for a duty manager to approve each batch before anyone is contacted.
 
-> Status: **Phase 2 (data + MCP servers)**. See [docs/plan.md](docs/plan.md).
+> Status: **Phase 3 (agents + graph)**. See [docs/plan.md](docs/plan.md).
 
 ## Quick start
 
@@ -15,9 +15,19 @@ make seed      # builds data/skyrec.db: 40 affected departures, ~5,900 passenger
 make test
 ```
 
+Run the whole closure scenario in the terminal:
+
+```bash
+make run-cli                                    # live Gemini; you approve each batch at the prompt
+make run-cli ARGS="--auto-approve --extend"     # approve all, then publish the closure-extension NOTAM
+make run-cli ARGS="--offline --auto-approve"    # no API key: every agent uses its rules fallback
+```
+
+Each run writes `runs/<run_id>/`: its own copy of the airline DB, the LangGraph checkpoints and `ledger.jsonl`.
+
 Run an MCP server by hand, for example with the MCP Inspector: `uv run python -m mcp_servers.bookings`.
 
-The later phases add `make run-cli`, `make app`, `make eval` and `make record-demo`.
+The later phases add `make app`, `make eval` and `make record-demo`.
 
 ## Docs
 

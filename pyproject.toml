@@ -10,7 +10,6 @@ dependencies = [
     "langgraph-checkpoint-sqlite>=3.1",
     "langchain-core>=1.3.3",
     # langchain-mcp-adapters 0.3.x requires mcp<2, so we stay on the 1.x SDK (see docs/decisions.md D-004).
-    "langchain-mcp-adapters>=0.3.2",
     "mcp>=1.30,<2",
     "pydantic>=2.14",
     "python-dotenv>=1.0",
@@ -20,6 +19,7 @@ dependencies = [
     "streamlit>=1.65",
     "faker>=40.0",
     "pyyaml>=6.0",
+    "aiosqlite>=0.22.1",
 ]
 
 [project.optional-dependencies]
@@ -49,3 +49,4 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]  # the formatter owns line length; long strings and docstrings are fine

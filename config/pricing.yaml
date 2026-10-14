@@ -1,0 +1,16 @@
+# ESTIMATES ONLY: Gemini API paid-tier list prices, USD per 1M tokens.
+# Source: https://ai.google.dev/gemini-api/docs/pricing (checked 2026-10-13). Output price includes thinking tokens.
+# Free-tier usage is billed at $0 by Google; we still report the paid-tier equivalent so costs are comparable.
+models:
+  gemini-3.8-flash:        # promotional price through 2026-12-31 (doubles from 2027-01-01)
+    input: 0.75
+    output: 3.75
+  gemini-3.5-flash-lite:
+    input: 0.30
+    output: 2.50
+  gemini-embedding-001:
+    input: 0.15
+    output: 0.0
+default:                   # used for any model not listed above
+  input: 1.00
+  output: 5.00
