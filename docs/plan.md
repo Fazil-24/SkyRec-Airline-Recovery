@@ -39,7 +39,16 @@ START → supervisor → sensing → supervisor → impact → supervisor → re
       → supervisor → approval (interrupt) → supervisor → comms → supervisor → END
 ```
 
-The supervisor is a deterministic router over state (`next_step`). Agents never route themselves. This keeps the run reproducible and makes the trace easy to read.
+The supervisor is an LLM agent (Flash) that chooses the next step, but only from the steps a code guard allows at that point. Agents never route themselves (see D-011).
+
+- **Guard (code):** a small state machine lists the legal next steps. Approval cannot be skipped, Comms and write tools run only after approval, and a loop limit stops runaway routing.
+- **Supervisor (LLM):** picks among the legal steps and records why in the ledger. Its real judgement calls are:
+  - re-run Sensing when the notice is ambiguous or its confidence is low;
+  - send exceptions back to Rebooking when Care finds no hotel capacity;
+  - re-plan when a revised notice extends the closure;
+  - escalate to the duty manager early when impact crosses a threshold;
+  - decide the order in which approval batches are presented.
+- **Fallback:** if the LLM fails, returns an illegal step, or the app is in Replay mode, the guard's default next step is used. This is logged as `decided_by="rules"`.
 
 ## Approval batches
 

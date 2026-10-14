@@ -17,7 +17,7 @@ Closure event ──► Supervisor (LangGraph) ──► Ops UI (Streamlit)
 | Layer | Modules | Rule |
 | --- | --- | --- |
 | UI | `app/` | Reads state, the ledger and metrics, and resumes the graph. Never calls MCP or Gemini directly. |
-| Orchestration | `agents/supervisor.py` | A deterministic router plus the approval `interrupt`. |
+| Orchestration | `agents/supervisor.py` | An LLM supervisor agent constrained by a code guard (legal next steps), plus the approval `interrupt`. |
 | Agents | `agents/*.py`, `agents/prompts/*.md` | Each agent has its own prompt, typed Pydantic I/O and its tool list. |
 | Core | `core/` | `llm.py` is the only Gemini caller. The other modules are `scoring.py`, `rag.py`, `ledger.py`, `logging.py`, `models.py` and `config.py`. |
 | Data access | `mcp_servers/` | FastMCP over stdio is the only code that opens `skyrec.db`. |
@@ -26,6 +26,7 @@ Closure event ──► Supervisor (LangGraph) ──► Ops UI (Streamlit)
 
 | Decision | Decided by | Why |
 | --- | --- | --- |
+| Next step in the run (re-sense, re-plan, escalate, batch order) | LLM supervisor (Flash) within the code guard | Judgement about the situation as a whole. The guard keeps the safety invariants in code. |
 | Parse closure notice → `DisruptionEvent` | LLM (Flash) | The input is free text. |
 | Affected flights and passengers | rules (MCP queries) | It is a countable lookup. |
 | Passenger priority | rules (`core/scoring.py`) | It must be auditable and reproducible. |

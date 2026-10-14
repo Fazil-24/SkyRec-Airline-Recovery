@@ -69,3 +69,14 @@ Each entry records the context, the options considered, the choice and the busin
 - **Context:** The demo is shown to airline stakeholders and recruiters.
 - **Choice:** Use "Falcon Air", hub AUH, with a neutral teal accent and no real carrier names, liveries or colours. All passengers come from Faker. Logs redact names and phone numbers even though the data is synthetic.
 - **Business reason:** There is no IP or privacy exposure, and the redaction shows the production habits a customer would expect from day one.
+
+## D-011 The supervisor is an LLM agent, fenced by a code guard
+
+- **Context:** The supervisor was first planned as plain routing code. In review, the product owner wanted it to be a real orchestrating agent: the "duty manager's chief of staff" that looks at the situation as a whole, not a fixed pipeline.
+- **Options:** (a) a deterministic router, which is predictable but has no judgement; (b) a free LLM router, which is flexible but could skip approval or loop; (c) an LLM supervisor that chooses among the steps a code guard allows.
+- **Choice:** (c).
+  - **Guard (code):** a state machine computes the legal next steps. Approval cannot be bypassed, Comms and write tools need an approved batch, and there is a maximum number of supervisor turns.
+  - **Supervisor (Flash):** returns a `SupervisorDecision` (next step, reason, optional instructions to the agent). It decides whether to re-run Sensing on a low-confidence or ambiguous notice, re-plan when the closure is extended, return exceptions to Rebooking when hotels run out, escalate early on high impact, and order the approval batches.
+  - **Fallback:** an illegal choice, an LLM error, or Replay mode falls back to the guard's default step (`decided_by="rules"`).
+  - **Ledger:** every routing decision is written to the ledger with its reason.
+- **Business reason:** The airline gets an agent that adapts when the situation changes mid-recovery (a revised NOTAM, hotels sold out), which is when manual processes break down. The guarantees an auditor and the ops controller care about (human approval before any contact, no runaway cost) are still enforced in code, not by a prompt. Cost stays small: about 6–10 supervisor calls per run, against thousands of passengers.
