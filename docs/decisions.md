@@ -80,3 +80,45 @@ Each entry records the context, the options considered, the choice and the busin
   - **Fallback:** an illegal choice, an LLM error, or Replay mode falls back to the guard's default step (`decided_by="rules"`).
   - **Ledger:** every routing decision is written to the ledger with its reason.
 - **Business reason:** The airline gets an agent that adapts when the situation changes mid-recovery (a revised NOTAM, hotels sold out), which is when manual processes break down. The guarantees an auditor and the ops controller care about (human approval before any contact, no runaway cost) are still enforced in code, not by a prompt. Cost stays small: about 6–10 supervisor calls per run, against thousands of passengers.
+
+## D-012 Store all times in Gulf Standard Time; flight numbers carry the date
+
+- **Context:** NOTAMs are published in UTC, ops control works in local time, and the same flight number operates every day.
+- **Choice:** Every stored time is ISO-8601 in GST (UTC+4), and every tool accepts any offset and normalises it. Flights are keyed as `FA123/02SEP`, the usual ops notation.
+- **Business reason:** Converting from UTC to local time is a classic source of disruption errors. Doing it once, in the data layer, means a closure stated in UTC selects exactly the right departures. The test suite checks this.
+
+## D-013 Calibrate rebooking capacity, including recovery flights, so about 9% of passengers are exceptions
+
+- **Context:** With normal loads on the remaining schedule, 43% of passengers had no same-cabin seat within 24 hours. That is realistic for a large closure, but most of the run would then be LLM exceptions.
+- **Options:** keep the 43%; raise free capacity at random; model what airlines actually do.
+- **Choice:** Model network control's response: 8 extra Falcon Air recovery flights (FA9xx) on the evening of 2 Sep to the busiest destinations, plus normal 70–95% loads on the remaining flights. Result: about 9% of passengers lack a same-cabin seat within 24 hours.
+- **Business reason:** This keeps the demo realistic (recovery flights are standard practice) and shows the intended split: rules handle the bulk, and the LLM and humans focus on the hard 10%. The seed is a parameter, so a harsher scenario can be generated for a stress demo.
+
+## D-014 Write tools are idempotent through deterministic IDs and one active hold per PNR; approval is enforced in the graph
+
+- **Context:** The brief requires `hold_*` and `issue_*` to be idempotent and to run only after approval.
+- **Choice:**
+  - **Hold IDs:** each hold ID is a hash of (PNR, target, parameters). A repeated call returns the same ID with status `already_held`.
+  - **Replacing a hold:** asking for a different flight or hotel releases the old hold and returns `replaced`, so seat and room counts stay correct after a duty manager edits a plan.
+  - **Vouchers:** a meal voucher for a different amount is rejected, never duplicated.
+  - **Approval gate:** the approval check lives in the graph's code guard (D-011), not in the servers. The servers stay plain data services, and the gate is tested in one place.
+  - **Extra parameter:** `hold_seat` takes an optional `cabin` argument, beyond the brief's signature, so the policy upgrade (FA-CARE-3.5) can be held.
+- **Business reason:** A double-clicked approval or a retried network call can never double-book rooms or issue two vouchers, which is a real cost leak in manual recovery. An edit cleanly moves inventory.
+
+## D-015 Model transit passengers, UAE entry eligibility and home-base passengers
+
+- **Context:** At a Gulf hub, about half the passengers are in transit. Many of them cannot leave the airport, and local residents should go home rather than to a hotel.
+- **Choice:** Each passenger carries three flags: `is_transfer`, `uae_entry_eligible` and `home_base_auh`. The policy uses them: airside hotel only (FA-CARE-4.3), no rebooking via DXB without entry eligibility (FA-CARE-3.3), and a taxi home instead of a hotel (FA-CARE-4.2, 6.3).
+- **Business reason:** These distinctions drive most of the real care cost and most of the customer-service failures in a hub closure. Getting them right is where a copilot earns trust with ops.
+
+## D-016 The NOTAM feed includes noise and a held-back revision
+
+- **Context:** The Sensing agent should do real work, and the supervisor (D-011) needs a reason to re-plan.
+- **Choice:** The feed contains a DXB runway NOTAM that is not relevant, and the AUH closure stated in UTC (02:00–10:00Z, which is 06:00–14:00 GST). A revision extending the closure to 16:00 GST is seeded unpublished; a later scenario step publishes it to trigger the re-plan path.
+- **Business reason:** This shows the LLM doing what rules do badly (reading messy operational text) and lets the demo show the system adapting mid-recovery, which is the moment manual processes break down.
+
+## D-017 Every run gets its own copy of the database (planned for Phase 3)
+
+- **Context:** Holds and vouchers change inventory, while demos and the baseline comparison need identical starting conditions.
+- **Choice:** The MCP servers read `SKYREC_DB_PATH`. Each run copies the seeded database to `runs/<run_id>/skyrec.db` and launches its servers against that copy.
+- **Business reason:** Runs are isolated and reproducible, and each run folder is a complete audit package: inputs, ledger, logs and the final inventory state.
