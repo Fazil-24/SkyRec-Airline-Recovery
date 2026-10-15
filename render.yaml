@@ -1,0 +1,10 @@
+# Render blueprint (backup host). Deploy: Render dashboard -> New -> Blueprint -> this repo.
+services:
+  - type: web
+    name: skyrec
+    runtime: docker
+    plan: free
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: GEMINI_API_KEY      # optional: leave empty for Replay-only
+        sync: false

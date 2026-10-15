@@ -6,15 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from core.models import (
-    ClosureNotice,
-    Flight,
-    FlightDetail,
-    HotelOption,
-    Itinerary,
-    Passenger,
-    RebookingOption,
-)
+from core.models import ClosureNotice, Flight, FlightDetail, HotelOption, Itinerary, Passenger, RebookingOption
 from core.scenario import CLOSURE_END, CLOSURE_START, iso
 from tests.conftest import ToolError, open_server
 
@@ -60,10 +52,7 @@ async def test_bookings_read_tools(seeded_db: Path) -> None:
         opts = [
             RebookingOption(**o)
             for o in await s.call(
-                "find_rebooking_options",
-                pnr=pnr,
-                earliest=iso(CLOSURE_END),
-                latest="2026-09-03T14:00:00+04:00",
+                "find_rebooking_options", pnr=pnr, earliest=iso(CLOSURE_END), latest="2026-09-03T14:00:00+04:00"
             )
         ]
         assert opts, "every destination should have some option within 24h"
@@ -102,10 +91,7 @@ async def test_hold_seat_is_idempotent(fresh_db: Path) -> None:
         opts = [
             RebookingOption(**o)
             for o in await s.call(
-                "find_rebooking_options",
-                pnr=pnr,
-                earliest=iso(CLOSURE_END),
-                latest="2026-09-03T14:00:00+04:00",
+                "find_rebooking_options", pnr=pnr, earliest=iso(CLOSURE_END), latest="2026-09-03T14:00:00+04:00"
             )
         ]
         a, b = [o for o in opts if o.fits_party_same_cabin][:2]

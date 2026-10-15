@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import sys
 import time
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-from app import jobs, views
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # hosts that don't install the package (e.g. Cloud)
+
+from app import jobs, views  # noqa: E402
 from app.data import RunView, demo_available, first_approval_index, live_runs, load_demo, load_live, timeline
-from core.config import get_settings
+from core.config import get_settings  # noqa: E402
+from scripts.seed import seed  # noqa: E402
 
 st.set_page_config(page_title="SkyRec · Falcon Air", layout="wide")
 st.markdown(
@@ -118,6 +123,9 @@ with tab_ops:
         b2.caption("Replay: a recorded live Gemini run, played back at compressed speed.")
     else:
         if b1.button("Trigger closure", type="primary", disabled=jobs.busy()):
+            if not get_settings().db_path.exists():  # fresh deploy: build the synthetic airline once
+                with st.spinner("Building the synthetic airline database…"):
+                    seed(get_settings().db_path)
             ss.run_id = jobs.start(offline=offline).run_id
             st.rerun()
         b2.caption("Live: agents run now against the MCP servers and Gemini.")
@@ -180,22 +188,21 @@ with tab_appr:
         if view.state.get("briefing"):
             st.info(f"**Supervisor briefing.** {view.state['briefing']}")
         batches = view.interrupt["batches"]
-        st.dataframe(
-            pd.DataFrame(batches)[
-                [
-                    "batch_id",
-                    "title",
-                    "pnrs",
-                    "passengers",
-                    "escalated",
-                    "llm_decided",
-                    "care_cost_aed",
-                    "escalation_reasons",
-                ]
-            ],
-            hide_index=True,
-            width="stretch",
+        overview = pd.DataFrame(batches)
+        overview["escalation_reasons"] = overview.escalation_reasons.map(
+            lambda d: ", ".join(f"{k.replace('FA-CARE-', '')} ×{v}" for k, v in d.items())
         )
+        cols = [
+            "batch_id",
+            "title",
+            "pnrs",
+            "passengers",
+            "escalated",
+            "llm_decided",
+            "care_cost_aed",
+            "escalation_reasons",
+        ]
+        st.dataframe(overview[cols], hide_index=True, width="stretch")
         decisions: dict[str, dict] = ss.setdefault("decisions", {})
         ids = [b["batch_id"] for b in batches]
         bid = st.selectbox(

@@ -47,6 +47,9 @@ asyncio_mode = "auto"
 line-length = 120
 target-version = "py312"
 
+[tool.ruff.format]
+skip-magic-trailing-comma = true  # keep short calls on one line
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 ignore = ["E501"]  # the formatter owns line length; long strings and docstrings are fine

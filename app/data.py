@@ -137,7 +137,9 @@ def timeline(view: RunView) -> pd.DataFrame:
             ]
             counts = window.decided_by.value_counts().to_dict() if not window.empty else {}
             summary = window[window.subject == "run"].rationale.tolist() if agent == "impact" else []
-            text = f"{len(window)} decisions " + ", ".join(f"{v} by {k}" for k, v in counts.items())
+            text = f"{len(window)} decision{'s' if len(window) != 1 else ''}: " + ", ".join(
+                f"{v} by {k}" for k, v in counts.items()
+            )
             if summary:
                 text += " — " + summary[-1]
             by = "llm" if counts.get("llm") else ("human" if counts.get("human") else "rules")

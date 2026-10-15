@@ -22,9 +22,7 @@ def find_rooms(airport: str, nights: int, count: int) -> list[HotelOption]:
         rows = con.execute("SELECT * FROM hotels WHERE airport = ? ORDER BY distance_km", (airport.upper(),)).fetchall()
     return [
         HotelOption(
-            **dict(r),
-            can_fit=r["rooms_available"] >= count,
-            estimated_total_aed=r["rate_aed"] * max(nights, 1) * count,
+            **dict(r), can_fit=r["rooms_available"] >= count, estimated_total_aed=r["rate_aed"] * max(nights, 1) * count
         )
         for r in rows
     ]
@@ -68,10 +66,7 @@ def hold_rooms(pnr: str, hotel_id: str, nights: int) -> RoomHold:
                 < rooms
             ):
                 raise ValueError(f"{hotel['name']} has only {hotel['rooms_available']} rooms left, need {rooms}")
-            con.execute(
-                "UPDATE hotels SET rooms_available = rooms_available - ? WHERE hotel_id = ?",
-                (rooms, hotel_id),
-            )
+            con.execute("UPDATE hotels SET rooms_available = rooms_available - ? WHERE hotel_id = ?", (rooms, hotel_id))
             con.execute(
                 "INSERT OR REPLACE INTO room_holds VALUES (?,?,?,?,?,?,?)",
                 (pnr, hold_id, hotel_id, nights, rooms, total, now_iso()),

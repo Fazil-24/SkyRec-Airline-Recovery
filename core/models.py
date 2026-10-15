@@ -245,10 +245,6 @@ class Plan(BaseModel):
     hold_refs: list[str] = []
     version: int = 1
 
-    @property
-    def needs_human(self) -> bool:
-        return bool(self.escalations)
-
 
 class ExceptionChoice(BaseModel):
     pnr: str

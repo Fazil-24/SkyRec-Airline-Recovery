@@ -9,3 +9,4 @@ data/checkpoints.db
 runs/*
 !runs/demo/
 !runs/demo/**
+.claude/

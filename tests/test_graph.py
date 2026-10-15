@@ -10,7 +10,7 @@ import pytest
 
 from agents.runner import RunHandle, open_run
 from core.config import get_settings
-from core.llm import OfflineLLM, ScriptedLLM
+from core.llm import OfflineLLM
 from core.models import (
     Assignment,
     DisruptionEvent,
@@ -22,6 +22,7 @@ from core.models import (
 )
 from core.scenario import CLOSURE_END, CLOSURE_START
 from scripts.scenario import publish_notice
+from tests.fakes import ScriptedLLM
 
 
 @pytest.fixture

@@ -134,6 +134,20 @@ class PolicyIndex:
                 pass  # search() falls back per query
         return {q: self.search(q, k) for q in set(queries)}
 
+    def search_situation(self, situation: str, k: int = 6, per_part: int = 3) -> list[PolicyHit]:
+        """Multi-query retrieval: a situation is several facts ("overnight; transit without entry; wheelchair").
+        Search each fact separately, merge, best score first. One mixed query blurs the topics together."""
+        parts = [p.strip() for p in situation.split(";") if p.strip()]
+        merged: dict[str, PolicyHit] = {}
+        results = self.search_many([situation, *parts], per_part)
+        for h in self.search(situation, k):  # the whole situation, plus each fact on its own
+            merged[h.clause_id] = h
+        for hits in (results[q] for q in parts):
+            for h in hits:
+                if h.clause_id not in merged or h.score > merged[h.clause_id].score:
+                    merged[h.clause_id] = h
+        return sorted(merged.values(), key=lambda h: -h.score)
+
     def get(self, clause_id: str) -> Clause | None:
         return self.by_id.get(clause_id)
 

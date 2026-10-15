@@ -81,14 +81,7 @@ def find_rebooking_options(pnr: str, earliest: str, latest: str) -> list[Rebooki
             "SELECT f.*, c.name AS carrier_name FROM flights f JOIN carriers c ON c.code = f.carrier "
             "WHERE f.destination = ? AND f.origin IN (?, ?) AND f.dep >= ? AND f.dep <= ? AND f.flight_no != ? "
             "ORDER BY f.dep",
-            (
-                disrupted.destination,
-                HUB,
-                ALT_AIRPORT,
-                iso(to_gst(earliest)),
-                iso(to_gst(latest)),
-                disrupted.flight_no,
-            ),
+            (disrupted.destination, HUB, ALT_AIRPORT, iso(to_gst(earliest)), iso(to_gst(latest)), disrupted.flight_no),
         ).fetchall()
     options = []
     for r in rows:
@@ -132,12 +125,7 @@ def hold_seat(pnr: str, flight_no: str, cabin: Cabin | None = None) -> SeatHold:
             if existing and existing["hold_id"] == hold_id:
                 con.execute("COMMIT")
                 return SeatHold(
-                    hold_id=hold_id,
-                    pnr=pnr,
-                    flight_no=flight_no,
-                    cabin=cabin,
-                    seats=seats,
-                    status="already_held",
+                    hold_id=hold_id, pnr=pnr, flight_no=flight_no, cabin=cabin, seats=seats, status="already_held"
                 )
             col = f"avail_{cabin.lower()}"
             row = con.execute(f"SELECT {col} FROM flights WHERE flight_no = ?", (flight_no,)).fetchone()

@@ -1,0 +1,8 @@
+{
+  "cases": 30,
+  "policy_compliance_accuracy": 1.0,
+  "clause_precision": 1.0,
+  "clause_recall": 1.0,
+  "rag_clause_recall (embedding)": 0.987,
+  "failures": []
+}

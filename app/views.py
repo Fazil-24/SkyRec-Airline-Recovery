@@ -321,24 +321,28 @@ def value(view: RunView) -> None:
         f"{base.minutes_to_all_plans / sky.minutes_to_all_plans:.0f}x" if sky.minutes_to_all_plans else "—",
         f"{sky.minutes_to_all_plans} vs {base.minutes_to_all_plans} min",
         delta_color="off",
+        delta_arrow="off",
     )
     c[1].metric(
         "Fewer LLM calls",
         f"{base.llm_calls / max(sky.llm_calls, 1):.0f}x",
         f"{sky.llm_calls} vs {base.llm_calls:,}",
         delta_color="off",
+        delta_arrow="off",
     )
     c[2].metric(
         "LLM cost per recovered passenger",
         f"${sky.cost_per_recovered_pax_usd:.5f}",
         f"baseline ${base.cost_per_recovered_pax_usd:.5f}",
         delta_color="off",
+        delta_arrow="off",
     )
     c[3].metric(
         "Cases routed to a human, with clause",
         f"{sky.escalations:,}",
         f"baseline {base.escalations}",
         delta_color="off",
+        delta_arrow="off",
     )
     rows = [
         ("Minutes until all high-priority bookings have a plan", "minutes_to_high_priority_plans"),
@@ -350,9 +354,19 @@ def value(view: RunView) -> None:
         ("Escalated to a human under a policy clause", "escalations"),
         ("Passengers recovered", "passengers_recovered"),
     ]
+
+    def fmt(attr: str, v: float | int | None) -> str:
+        if v is None:
+            return "—"
+        return f"{v:.0%}" if attr == "share_planned_before_departure" else f"{v:,}"
+
     table = pd.DataFrame(
         [
-            {"metric": n, "Baseline (simulation)": getattr(base, a), "SkyRec (measured)": getattr(sky, a)}
+            {
+                "metric": n,
+                "Baseline (simulation)": fmt(a, getattr(base, a)),
+                "SkyRec (measured)": fmt(a, getattr(sky, a)),
+            }
             for n, a in rows
         ]
     )

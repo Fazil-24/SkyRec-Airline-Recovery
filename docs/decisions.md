@@ -270,3 +270,58 @@ Each entry records the context, the options considered, the choice and the busin
 - **Context:** At the pause, batch membership exists only inside the interrupted approval step. Rendering 18 expanders of 250-row tables made the page slow.
 - **Choice:** The UI rebuilds pending batches with the same pure `build_batches` function the graph uses, so they are guaranteed identical. It shows an overview table plus one selected batch with its actions: approve, escalate, approve named escalated bookings, or edit one booking's flight. Decisions accumulate and are submitted together, or "Approve all batches" approves the routine plans in one click.
 - **Business reason:** The duty manager reviews the highest-risk tier first at a glance, and the approval screen stays fast on a laptop during an incident.
+
+## D-036 The golden set is written from the policy text, not from the code
+
+- **Context:** An eval whose expected answers come from running the code only proves the code agrees with itself.
+- **Choice:** `evals/golden.jsonl` holds 30 cases. Each case's expected entitlements, amounts, clause IDs and
+  escalations were written by hand from the policy wording.
+  - **Coverage:** every meal threshold boundary, hotels and nights, rooms per party, residents, transit without entry,
+    an airside-full escalation, premium and Platinum, Gold miles at >12h, DXB coach, assistance, minors, the AED 3,000
+    escalation, a 5-star sell-out, and the no-seat case.
+  - **Scoring:** policy-compliance accuracy (exact match per case), clause precision and recall, and Policy RAG clause
+    recall.
+  - **Gate:** `make eval` runs the eval, and pytest enforces 100% compliance as a regression gate.
+- **Result (2026-10-15):** 30/30 compliant, clause precision and recall 1.0.
+- **Business reason:** "Is the copilot policy-compliant?" is the first question a customer's compliance team asks.
+  This answers it with a number that cannot drift silently.
+
+## D-037 Policy RAG: multi-query retrieval with domain query expansion (recall 0.75 → 0.99)
+
+- **Context:** The eval showed single-query retrieval found only 75% of the clauses an entitlement relies on. One
+  query mixing "overnight; transit; premium; wheelchair" blurs those topics together.
+- **Choice:** Care describes a booking as separate facts, each naming what it implies (for example, "overnight wait of
+  8 hours or more: hotel accommodation"). Retrieval searches the whole situation plus each fact and merges by best
+  score. All distinct facts are embedded in one batched call per run.
+- **Result:** clause recall rose to 0.99 with Gemini embeddings (0.97 with the offline TF-IDF fallback). Compliance
+  is unchanged at 100%, because the rules still decide (D-025).
+- **Business reason:** Every entitlement shown to a duty manager or auditor now comes with its supporting clause text,
+  not just an ID.
+
+## D-038 Deployment: Streamlit Community Cloud (primary), Render via Docker (backup); Replay by default
+
+- **Choice:**
+  - **Community Cloud** installs from `uv.lock`, its first-priority dependency file. The app adds the repo root to
+    `sys.path`, so it works whether or not the host installs the project.
+  - **Render** uses `render.yaml` with the Dockerfile (uv, frozen lockfile, DB seeded at build time).
+  - **No secrets needed:** the Replay snapshot (1.4 MB) and the policy index (130 KB) are committed, so a link with no
+    secrets shows the full recorded run. Live mode builds the DB on first use when a key is present.
+  - **Caveat:** the Dockerfile was not built on the development machine, which has no Docker. Verify it on first deploy.
+- **Business reason:** A recruiter or stakeholder link always works, costs nothing, and cannot burn the Gemini quota.
+
+## D-039 Code size: trimmed dead code, kept the features (about 4k lines against a 2.5k target)
+
+- **Context:** The brief asked for about 2,500 lines. The app (app, agents, core, mcp_servers) is about 3,950
+  non-blank lines including docstrings, and `scripts/seed.py` adds about 420 more.
+- **Choice:** Removed the dead LangChain connection helper and an unused property, moved test doubles into `tests/`,
+  and tightened formatting. The remaining weight comes from features that earned their place in the live runs:
+  - re-planning on a closure extension;
+  - Flash failover;
+  - the Replay snapshot;
+  - the baseline;
+  - idempotent fulfilment with voucher top-ups;
+  - the LLM supervisor and its guard.
+
+  Cutting further would remove a demo story or a safety property.
+- **Business reason:** A smaller codebase that fails during the live demo, or cannot answer "what if the NOTAM
+  changes?", is worth less than 1,500 extra readable lines.

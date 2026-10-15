@@ -143,29 +143,34 @@ def situation(plan: Plan, pax: list[Passenger]) -> str:
     orig, new = to_gst(plan.original_dep), to_gst(plan.new_dep)
     hours = (new - orig).total_seconds() / 3600
     overnight = new.date() > orig.date() or new.hour >= 22
-    parts = [
-        "wait under 2 hours"
-        if hours < 2
-        else "wait 2 to 6 hours for meals"
-        if hours < 6
-        else "wait over 6 hours"
-        if hours < 8
-        else "wait over 8 hours overnight, hotel"
-        if overnight
-        else "wait over 8 hours same day"
-    ]
+    # Each fact names what it implies, so retrieval can find the clause (query expansion with domain knowledge).
+    if hours < 2:
+        parts = ["short wait under 2 hours, no meal voucher"]
+    elif hours < 6:
+        parts = ["waiting 2 hours or more: meal voucher AED 50"]
+    elif hours < 8 or not overnight:
+        parts = ["waiting 6 hours or more: meal voucher AED 120"]
+    else:
+        parts = [
+            "overnight wait of 8 hours or more: hotel accommodation",
+            "number of hotel nights and rooms",
+            "meal voucher for hotel guests",
+            "return transfers between airport and hotel",
+        ]
     if any(p.is_transfer and not p.uae_entry_eligible for p in pax):
-        parts.append("transit passenger without UAE entry eligibility")
+        parts.append("transit passenger without UAE entry eligibility: airside hotel only")
     if pax[0].home_base_auh:
-        parts.append("passenger lives in Abu Dhabi")
+        parts.append("passenger based in Abu Dhabi: taxi home instead of hotel")
     if plan.cabin in ("F", "J") or any(p.loyalty_tier == "platinum" for p in pax):
-        parts.append("premium cabin or Platinum member")
+        parts.append("First, Business or Platinum: 5-star hotel and lounge access")
+    if hours > 12 and any(p.loyalty_tier in ("gold", "platinum") for p in pax):
+        parts.append("Gold or Platinum member waiting over 12 hours: goodwill miles")
     if any(a.origin == ALT_AIRPORT for a in plan.assignments):
-        parts.append("rebooked from Dubai DXB")
+        parts.append("rebooked from Dubai DXB: coach transfer from AUH")
     if any(p.assistance != "none" for p in pax):
-        parts.append("special assistance passenger")
+        parts.append("wheelchair, visual, hearing or medical assistance passenger")
     if any(p.unaccompanied_minor for p in pax):
-        parts.append("unaccompanied minor")
+        parts.append("unaccompanied minor: escort and guardian contact")
     return "; ".join(parts)
 
 
@@ -182,7 +187,10 @@ async def care(state: RunState, runtime: Runtime[RunContext]) -> RunState:
                     rooms_left[e.hotel_id] -= rooms_for(all_pax[k])
     index = get_index()
     queries = {k: situation(plans[k], all_pax[k]) for k in todo}
-    hits = await asyncio.to_thread(index.search_many, list(queries.values()), 6)
+    distinct = sorted(set(queries.values()))
+    facts = sorted({part.strip() for q in distinct for part in q.split(";")} | set(distinct))
+    await asyncio.to_thread(index.search_many, facts, 1)  # one batched embedding call warms the query cache
+    hits = {q: index.search_situation(q) for q in distinct}
     updated, decisions, shortage, agreement = {}, [], [], []
     for k in sorted(todo, key=lambda k: (plans[k].priority.tier, plans[k].original_dep, k)):
         plan, pax = plans[k], all_pax[k]
@@ -216,7 +224,7 @@ async def care(state: RunState, runtime: Runtime[RunContext]) -> RunState:
                 f"{len(pax)} pax, cabin {plan.cabin}",
                 rationale=f"Care cost AED {cost}"
                 + (f"; escalate {', '.join(esc)}" if esc else "")
-                + f". Policy RAG ({hits[queries[k]][0].method}) for '{queries[k]}': top {', '.join(retrieved[:4])};"
+                + f". Policy RAG ({hits[queries[k]][0].method}): retrieved {', '.join(retrieved)};"
                 f" {len(found)}/{len(cited)} cited clauses retrieved"
                 + (f"; missing from policy: {drift}" if drift else ""),
                 policy_citations=cited,

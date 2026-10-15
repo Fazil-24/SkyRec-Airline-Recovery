@@ -284,13 +284,7 @@ class Seeder:
             while seated < target:
                 size = min(target - seated, rng.choices([1, 2, 3, 4, 5], [60, 22, 8, 7, 3])[0])
                 self._make_pnr(
-                    flight_no,
-                    dest,
-                    datetime.fromisoformat(dep),
-                    datetime.fromisoformat(arr),
-                    haul,
-                    cabin,
-                    size,
+                    flight_no, dest, datetime.fromisoformat(dep), datetime.fromisoformat(arr), haul, cabin, size
                 )
                 seated += size
         flight[9:12] = [f_cap - targets["F"], j_cap - targets["J"], y_cap - targets["Y"]]
@@ -371,18 +365,7 @@ class Seeder:
             in_arr = dep - timedelta(minutes=rng.randint(70, 240))
             in_dep = in_arr - timedelta(hours=rng.uniform(1.5, 9))
             self.segments.append(
-                (
-                    pnr,
-                    seq,
-                    f"FA{rng.randint(400, 699)}",
-                    "FA",
-                    origin,
-                    HUB,
-                    iso(in_dep),
-                    iso(in_arr),
-                    cabin,
-                    "flown",
-                )
+                (pnr, seq, f"FA{rng.randint(400, 699)}", "FA", origin, HUB, iso(in_dep), iso(in_arr), cabin, "flown")
             )
             seq += 1
         self.segments.append((pnr, seq, flight_no, "FA", HUB, dest, iso(dep), iso(arr), cabin, "scheduled"))

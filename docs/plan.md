@@ -23,7 +23,7 @@ Target: a 5–10 minute demo. Budget: about 2,500 lines of app code.
 On a fixed scenario date (2 Sep 2026), a NOTAM-style notice closes AUH airspace from 06:00 to 14:00 local.
 About 40 Falcon Air departures and about 6,000 passengers are affected. The run must produce a plan for every passenger, show it to a duty manager in batches, and contact passengers only after approval.
 
-## Phases (stop after each)
+## Phases (stop after each): all six complete as of 2026-10-15
 
 1. **Plan + scaffold**: verify models and SDKs, set up the repo skeleton, Makefile, `.env.example`, config, first decisions. *(this phase)*
 2. **Data + MCP**: `scripts/seed.py` (Faker, fixed seed), the policy markdown with clause IDs, the `ops_data`, `bookings` and `hotels` FastMCP servers, and pytest coverage that calls every tool through an MCP stdio client.

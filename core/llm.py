@@ -11,7 +11,6 @@ import json
 import random
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Protocol
@@ -232,26 +231,6 @@ class OfflineLLM:
 
     async def generate(self, **_: Any) -> LLMResult[Any]:
         raise LLMUnavailable("offline mode")
-
-
-class ScriptedLLM:
-    """Test double: responders keyed by schema class name return a model instance (or raise)."""
-
-    def __init__(self, responders: dict[str, Callable[[str], BaseModel | Awaitable[BaseModel]]]) -> None:
-        self.responders = responders
-        self.calls: list[tuple[str, str]] = []
-
-    async def generate[T: BaseModel](
-        self, *, system: str, prompt: str, schema: type[T], lite: bool = False, tools: ToolBridge | None = None
-    ) -> LLMResult[T]:
-        self.calls.append((schema.__name__, prompt))
-        fn = self.responders.get(schema.__name__)
-        if fn is None:
-            raise LLMUnavailable(f"no scripted response for {schema.__name__}")
-        value = fn(prompt)
-        if asyncio.iscoroutine(value):
-            value = await value
-        return LLMResult(value=value, model="scripted", tokens_in=len(prompt) // 4, tokens_out=50)
 
 
 def make_llm(offline: bool = False) -> LLM:
