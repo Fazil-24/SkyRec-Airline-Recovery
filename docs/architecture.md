@@ -1,4 +1,6 @@
-# SkyRec architecture
+# SkyRec architecture (summary)
+
+> The full design is in [HLD.md](HLD.md) (high level) and [LLD.md](LLD.md) (low level). This page is the one-screen summary.
 
 ```
 Closure event ──► Supervisor (LangGraph) ──► Ops UI (Streamlit)

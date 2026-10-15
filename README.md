@@ -1,5 +1,7 @@
 # SkyRec: disruption-recovery copilot (prototype)
 
+![Python 3.12](https://img.shields.io/badge/python-3.12-0F766E) ![Tests 51 passing](https://img.shields.io/badge/tests-51%20passing-0F766E) ![Policy compliance 100%](https://img.shields.io/badge/policy%20compliance-100%25-0F766E) ![Gemini](https://img.shields.io/badge/LLM-Gemini-0F766E) ![Status prototype](https://img.shields.io/badge/status-prototype-64748B)
+
 When an airline hub's airspace closes at short notice, the airline has a few hours to work out which passengers are
 affected, who is most at risk, what to rebook them on, what care it owes them, and how to tell each one.
 **SkyRec** does that recovery work with a team of agents, and **stops for a human duty manager to approve each batch
@@ -90,6 +92,20 @@ make app                  # http://localhost:8501
 
 **Replay mode** (the default, and forced when no API key is set) plays back a recorded live Gemini run, so anyone
 with the link sees the full flow instantly and at no cost. Deployment: [docs/deploy.md](docs/deploy.md).
+
+## Documentation
+
+| Document | For whom | What's in it |
+|---|---|---|
+| [Run and test guide](docs/RUN_GUIDE.md) | Anyone | Install, run, test and troubleshoot, step by step |
+| [Business Requirements (BRD)](docs/BRD.md) | Business, ops, compliance | Problem, objectives, scope, requirements, success criteria |
+| [High-Level Design (HLD)](docs/HLD.md) | Architects, customer IT | Context, layers, main flow, quality attributes, deployment |
+| [Low-Level Design (LLD)](docs/LLD.md) | Engineers | Modules, state, guard state machine, algorithms, MCP contracts, schemas |
+| [Technical Specification](docs/TECH_SPEC.md) | Engineers, security | Stack, config, interfaces, NFRs with measured results, security, testing |
+| [Decision log](docs/decisions.md) | Everyone | 39 decisions, each with context, options, choice and business reason |
+| [Deploy](docs/deploy.md) | Engineers | Streamlit Community Cloud, Render (Docker), local Docker |
+| [Demo video script](docs/video_script.md) | Presenter | A 7-minute walkthrough with on-screen numbers |
+| Value deck | Stakeholders | 14-slide presentation (link shared separately) |
 
 ## Design decisions
 
