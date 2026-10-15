@@ -1,0 +1,20 @@
+{
+  "run_id": "skyrec-20261014-222052",
+  "mode": "skyrec",
+  "label": "measured",
+  "pnrs": 3435,
+  "passengers": 5860,
+  "high_priority_pnrs": 1086,
+  "minutes_to_high_priority_plans": 6.1,
+  "minutes_to_all_plans": 6.1,
+  "share_planned_before_departure": 1.0,
+  "llm_calls": 74,
+  "tokens_in": 1147794,
+  "tokens_out": 157561,
+  "cost_usd": 0.7382,
+  "escalations": 643,
+  "passengers_recovered": 5491,
+  "cost_per_recovered_pax_usd": 0.00013,
+  "care_cost_aed": 1297390,
+  "notes": "Time to plan, measured from run start; human approval time is excluded for both modes."
+}

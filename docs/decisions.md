@@ -244,3 +244,29 @@ Each entry records the context, the options considered, the choice and the busin
   - Both modes exclude human approval time.
   - The baseline is given optimistic assumptions (no seat conflicts).
   - One baseline call stalled for 8.6 h while the laptop slept, so projections use the median.
+
+## D-033 The UI runs the graph in a background thread and reads progress from the same log and ledger as everything else
+
+- **Context:** Streamlit re-runs its script on every interaction, while a recovery run takes minutes, spawns MCP servers and pauses for approval.
+- **Choice:**
+  - **Live runs:** each run or resume starts the graph in a daemon thread with its own event loop (`app/jobs.py`).
+  - **Progress:** the UI polls every 0.5 s through a Streamlit fragment, and builds the step timeline from the run's JSON log plus the ledger. Live runs, finished runs and Replay all use this one timeline function.
+  - **Approval:** "Submit" starts a resume job with `Command(resume=...)` against the SQLite checkpointer, so a duty manager can close the browser and approve later.
+  - **No direct calls:** the UI never calls MCP or Gemini itself.
+- **Business reason:** What the duty manager sees is exactly what auditors read later: the same ledger and log, not a separate UI-only state.
+
+## D-034 Replay mode plays a recorded live run from a 1.4 MB snapshot
+
+- **Choice:** `make record-demo` runs the scenario live (auto-approve plus closure extension), or exports an existing run with `--from-run`. Into `runs/demo/` it writes:
+  - the state at the first approval pause, and the final state;
+  - the ledger and the step and LLM events;
+  - SkyRec and baseline metrics, plus metadata.
+
+  Replay shows the recorded steps in their real order at compressed pacing (0.5–2.5 s per step), pauses at the approval queue, and plays the rest after "Approve".
+- **Business reason:** A recruiter or stakeholder clicking the deployed link sees the real recorded behaviour (real Gemini reasoning, real numbers) instantly, with no API key and no cost. Live mode is one toggle away when a key is set.
+
+## D-035 Approval UI: one batch in focus, batches rebuilt deterministically
+
+- **Context:** At the pause, batch membership exists only inside the interrupted approval step. Rendering 18 expanders of 250-row tables made the page slow.
+- **Choice:** The UI rebuilds pending batches with the same pure `build_batches` function the graph uses, so they are guaranteed identical. It shows an overview table plus one selected batch with its actions: approve, escalate, approve named escalated bookings, or edit one booking's flight. Decisions accumulate and are submitted together, or "Approve all batches" approves the routine plans in one click.
+- **Business reason:** The duty manager reviews the highest-risk tier first at a glance, and the approval screen stays fast on a laptop during an incident.

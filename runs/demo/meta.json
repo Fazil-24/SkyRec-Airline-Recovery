@@ -1,0 +1,8 @@
+{
+  "source_run": "skyrec-20261014-222052",
+  "baseline_run": "baseline-20261015-072333",
+  "recorded_at": "2026-10-15T03:42:05+00:00",
+  "models": [
+    "gemini-3.5-flash-lite"
+  ]
+}

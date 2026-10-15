@@ -3,7 +3,7 @@
 A multi-agent disruption-recovery copilot for **Falcon Air** (a fictional airline), built with Gemini, LangGraph, MCP and Streamlit.
 When the AUH hub's airspace closes at short notice, SkyRec finds the affected passengers, ranks them by risk, plans rebooking and care with policy citations, and waits for a duty manager to approve each batch before anyone is contacted.
 
-> Status: **Phase 4 (RAG, ledger, logs, metrics)**. See [docs/plan.md](docs/plan.md).
+> Status: **Phase 5 (Streamlit UI)**. See [docs/plan.md](docs/plan.md).
 
 ## Quick start
 
@@ -34,7 +34,18 @@ make baseline ARGS="--sample 30"
 
 Run an MCP server by hand, for example with the MCP Inspector: `uv run python -m mcp_servers.bookings`.
 
-The later phases add `make app`, `make eval` and `make record-demo`.
+Open the ops UI:
+
+```bash
+make app            # http://localhost:8501
+```
+
+- **Replay mode** (default, and forced when no `GEMINI_API_KEY` is set) plays back a recorded live run from `runs/demo/`.
+- **Live mode** (sidebar toggle) runs the agents now. Tick "Rules only" to run without LLM calls.
+
+The tabs are Ops board, Approval queue (resumes the paused run), Passenger view, Decision ledger + trace, and Value.
+
+`make record-demo` re-records the Replay snapshot from a fresh live run. Phase 6 adds `make eval` and deployment.
 
 LLM costs are estimates from `config/pricing.yaml`. If Gemini Flash is overloaded, calls fail over to Flash-Lite, then to rules.
 

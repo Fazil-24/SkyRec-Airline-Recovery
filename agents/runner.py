@@ -80,3 +80,31 @@ async def open_run(run_id: str, llm: LLM) -> AsyncIterator[RunHandle]:
             )
     finally:
         ledger.close()
+
+
+@asynccontextmanager
+async def open_readonly(run_id: str) -> AsyncIterator[Any]:
+    """Graph + checkpointer only (no MCP servers): for reading state and history in the UI."""
+    path = get_settings().runs_dir / run_id / "checkpoints.db"
+    async with aiosqlite.connect(path) as conn:
+        graph = build_graph().compile(checkpointer=AsyncSqliteSaver(conn, serde=SERDE))
+        yield graph, {"configurable": {"thread_id": run_id}}
+
+
+async def read_state(run_id: str) -> tuple[RunState, dict[str, Any] | None]:
+    """Latest state of a run and its pending approval payload (None if not paused)."""
+    async with open_readonly(run_id) as (graph, config):
+        snap = await graph.aget_state(config)
+        payload = next((i.value for t in snap.tasks for i in t.interrupts), None)
+        return snap.values, payload
+
+
+async def first_pause(run_id: str) -> tuple[RunState, dict[str, Any]] | None:
+    """State at the run's first approval interrupt (the moment the duty manager first sees the queue)."""
+    async with open_readonly(run_id) as (graph, config):
+        first = None
+        async for snap in graph.aget_state_history(config):  # newest first
+            payload = next((i.value for t in snap.tasks for i in t.interrupts), None)
+            if payload is not None:
+                first = (snap.values, payload)
+        return first

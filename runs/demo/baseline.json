@@ -1,0 +1,20 @@
+{
+  "run_id": "baseline-20261015-072333",
+  "mode": "baseline",
+  "label": "simulation: 30 real LLM calls extrapolated to 3435 bookings",
+  "pnrs": 3435,
+  "passengers": 5860,
+  "high_priority_pnrs": 1086,
+  "minutes_to_high_priority_plans": 61.8,
+  "minutes_to_all_plans": 61.8,
+  "share_planned_before_departure": 1.0,
+  "llm_calls": 3435,
+  "tokens_in": 2309350,
+  "tokens_out": 247205,
+  "cost_usd": 1.3107,
+  "escalations": 0,
+  "passengers_recovered": 5860,
+  "cost_per_recovered_pax_usd": 0.00022,
+  "care_cost_aed": 0,
+  "notes": "Median 1.1s and mean $0.00038 per booking, measured on the first 30 bookings in file order."
+}

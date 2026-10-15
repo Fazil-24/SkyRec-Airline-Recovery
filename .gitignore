@@ -5,7 +5,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 data/skyrec.db
-data/policy_index.npz
 data/checkpoints.db
 runs/*
 !runs/demo/
+!runs/demo/**
