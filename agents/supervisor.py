@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import time
 from collections import Counter
 
+import structlog
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
@@ -16,6 +18,7 @@ from agents.rebooking import rebooking
 from agents.sensing import sensing
 from agents.state import RunContext, RunState, legal_steps, llm_fields, prompt
 from core.llm import LLMUnavailable
+from core.logging import log
 from core.models import SupervisorDecision
 
 AGENTS = {
@@ -71,6 +74,7 @@ async def supervisor(state: RunState, runtime: Runtime[RunContext]) -> RunState:
                 choice, fields = res.value, llm_fields(res)
             else:
                 choice.reason = f"LLM proposed illegal step '{res.value.next_step}'; guard default used."
+                fields = {**llm_fields(res), "decided_by": "rules"}
         except LLMUnavailable as exc:
             choice.reason = f"LLM unavailable ({exc}); guard default used."
 
@@ -100,11 +104,30 @@ async def supervisor(state: RunState, runtime: Runtime[RunContext]) -> RunState:
     return out
 
 
+def logged(name: str, fn):
+    """Bind agent/step to every log line emitted inside the node, and log the step's duration."""
+
+    async def node(state: RunState, runtime: Runtime[RunContext]) -> RunState:
+        with structlog.contextvars.bound_contextvars(agent=name, step=len(state.get("history") or [])):
+            started = time.perf_counter()
+            log.info("step_start")
+            out = await fn(state, runtime)
+            log.info(
+                "step_end",
+                latency_ms=int((time.perf_counter() - started) * 1000),
+                next_step=out.get("next_step") if name == "supervisor" else None,
+            )
+            return out
+
+    node.__name__ = name
+    return node
+
+
 def build_graph() -> StateGraph:
     g = StateGraph(RunState, context_schema=RunContext)
-    g.add_node("supervisor", supervisor)
+    g.add_node("supervisor", logged("supervisor", supervisor))
     for name, fn in AGENTS.items():
-        g.add_node(name, fn)
+        g.add_node(name, logged(name, fn))
         g.add_edge(name, "supervisor")
     g.add_edge(START, "supervisor")
     g.add_conditional_edges("supervisor", lambda s: s["next_step"], {**{n: n for n in AGENTS}, "end": END})

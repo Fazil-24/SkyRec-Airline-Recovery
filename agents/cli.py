@@ -10,6 +10,7 @@ from collections import Counter
 
 from agents.runner import RunHandle, new_run_id, open_run
 from core.llm import LLMUnavailable, make_llm
+from core.metrics import skyrec_metrics
 from scripts.scenario import publish_notice
 
 
@@ -72,12 +73,17 @@ async def drive(run: RunHandle, auto: bool, extend: bool) -> None:
                 if node != "__interrupt__" and update:
                     print(f"[{time.strftime('%H:%M:%S')}] {describe(node, update)}")
         payload = await run.pending_interrupt()
-        if payload is None:
-            return
         if extend and not extended and (await run.state()).get("messages"):
+            # Once passengers have been contacted, the closure is extended. A finished run is simply re-invoked:
+            # its state is kept and the supervisor sees the new NOTAM on its next turn.
             publish_notice(run.context.run_dir / "skyrec.db")
             print("\n*** Scenario: NOTAM A2251/26 published (closure extended) ***")
             extended = True
+            if payload is None:
+                resume = None
+                continue
+        if payload is None:
+            return
         resume = decide(payload, auto)
 
 
@@ -108,6 +114,7 @@ async def main() -> None:
     ap.add_argument("--auto-approve", action="store_true", help="approve every batch without prompting")
     ap.add_argument("--extend", action="store_true", help="publish the closure-extension NOTAM after the first round")
     ap.add_argument("--run-id", default=None)
+    ap.add_argument("--metrics", action="store_true", help="only (re)compute metrics.json for --run-id")
     args = ap.parse_args()
     try:
         llm = make_llm(offline=args.offline)
@@ -117,11 +124,19 @@ async def main() -> None:
     print(f"SkyRec run {run_id} ({type(llm).__name__})")
     started = time.perf_counter()
     async with open_run(run_id, llm) as run:
-        await drive(run, args.auto_approve, args.extend)
-        summary(run, await run.state(), time.perf_counter() - started)
+        if not args.metrics:
+            await drive(run, args.auto_approve, args.extend)
+        state = await run.state()
+        summary(run, state, time.perf_counter() - started)
+        m = skyrec_metrics(run_id, run.context.run_dir, state.get("plans", {}), run.context.ledger.for_run())
+        print(
+            f"metrics         high-priority planned in {m.minutes_to_high_priority_plans} min, all in "
+            f"{m.minutes_to_all_plans} min, {m.share_planned_before_departure:.0%} before departure, "
+            f"{m.llm_calls} LLM calls, ${m.cost_usd}  -> {run.context.run_dir / 'metrics.json'}"
+        )
 
 
 if __name__ == "__main__":
     if sys.platform == "win32":
-        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     asyncio.run(main())

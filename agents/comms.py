@@ -145,13 +145,13 @@ async def comms(state: RunState, runtime: Runtime[RunContext]) -> RunState:
             res = await ctx.llm.generate(system=prompt("comms"), prompt=user, schema=MessageTemplate, lite=True)
             if not template_problems(res.value):
                 return (lang, ctype), res.value, llm_fields(res)
-            why = "; ".join(template_problems(res.value))
+            why, spent = "; ".join(template_problems(res.value)), llm_fields(res)  # the call still cost money
         except LLMUnavailable as exc:
-            why = str(exc)
+            why, spent = str(exc), {}
         return (
             (lang, ctype),
             FALLBACK[lang],
-            {"decided_by": "rules", "rationale": f"Reviewed fallback template ({why})"},
+            {**spent, "decided_by": "rules", "rationale": f"Reviewed fallback template ({why})"},
         )
 
     templates = dict(cached)

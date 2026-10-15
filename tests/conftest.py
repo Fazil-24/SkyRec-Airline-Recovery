@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+import os
+
+# Hermetic tests: never call Gemini or Langfuse with the developer's real .env keys (load_dotenv won't override these).
+for _key in ("GEMINI_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+    os.environ[_key] = ""
+
 import json
 import shutil
 from collections.abc import Callable, Coroutine

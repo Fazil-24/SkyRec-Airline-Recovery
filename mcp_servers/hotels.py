@@ -93,8 +93,9 @@ def hold_rooms(pnr: str, hotel_id: str, nights: int) -> RoomHold:
 
 @mcp.tool()
 def issue_meal_voucher(pnr: str, amount_aed: int) -> MealVoucher:
-    """Issue one meal voucher covering the whole PNR (write action). Idempotent: repeating the same PNR + amount
-    returns the same voucher; a different amount for an already-issued PNR is rejected."""
+    """Issue meal vouchers for the whole PNR (write action). `amount_aed` is the PNR's TOTAL meal entitlement.
+    Idempotent: the same total returns the same voucher. If a re-plan raises the total, a top-up voucher for the
+    difference is issued; if it lowers it, nothing is clawed back."""
     pnr = pnr.upper()
     if not 0 < amount_aed <= 5000:
         raise ValueError("amount_aed must be between 1 and 5000")
@@ -103,23 +104,30 @@ def issue_meal_voucher(pnr: str, amount_aed: int) -> MealVoucher:
         try:
             party(con, pnr)
             existing = con.execute("SELECT * FROM meal_vouchers WHERE pnr = ?", (pnr,)).fetchone()
-            if existing:
+            if existing and existing["amount_aed"] >= amount_aed:
                 con.execute("COMMIT")
-                if existing["amount_aed"] != amount_aed:
-                    raise ValueError(
-                        f"Voucher {existing['voucher_id']} already issued for AED {existing['amount_aed']}"
-                    )
                 return MealVoucher(
-                    voucher_id=existing["voucher_id"], pnr=pnr, amount_aed=amount_aed, status="already_issued"
+                    voucher_id=existing["voucher_id"],
+                    pnr=pnr,
+                    amount_aed=existing["amount_aed"],
+                    status="already_issued",
                 )
             voucher_id = stable_id("MV", pnr, amount_aed)
-            con.execute("INSERT INTO meal_vouchers VALUES (?,?,?,?)", (pnr, voucher_id, amount_aed, now_iso()))
+            con.execute(
+                "INSERT OR REPLACE INTO meal_vouchers VALUES (?,?,?,?)", (pnr, voucher_id, amount_aed, now_iso())
+            )
             con.execute("COMMIT")
         except Exception:
             if con.in_transaction:
                 con.execute("ROLLBACK")
             raise
-    return MealVoucher(voucher_id=voucher_id, pnr=pnr, amount_aed=amount_aed, status="issued")
+    return MealVoucher(
+        voucher_id=voucher_id,
+        pnr=pnr,
+        amount_aed=amount_aed,
+        topped_up_aed=amount_aed - existing["amount_aed"] if existing else 0,
+        status="topped_up" if existing else "issued",
+    )
 
 
 if __name__ == "__main__":

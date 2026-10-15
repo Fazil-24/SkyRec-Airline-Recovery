@@ -10,6 +10,7 @@ import asyncio
 import json
 import random
 import time
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -19,8 +20,11 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from core.config import REPO_ROOT, Settings, get_settings
+from core.logging import log
 
 RETRYABLE = {408, 429, 500, 502, 503, 504}
+FAILOVER_AFTER = 2  # retryable failures on Flash before switching that call to Flash-Lite
+BREAKER_S = 120  # then send new calls straight to Flash-Lite for this long
 
 
 class LLMUnavailable(Exception):
@@ -76,25 +80,27 @@ class GeminiLLM:
             api_key=self.s.gemini_api_key, http_options=types.HttpOptions(timeout=int(self.s.gemini_timeout_s * 1000))
         )
         self.sem = asyncio.Semaphore(self.s.gemini_max_concurrency)
+        self.flash_down_until = 0.0
+        self.stats: Counter[str] = Counter()
         self.max_tool_rounds = max_tool_rounds
 
     async def generate[T: BaseModel](
         self, *, system: str, prompt: str, schema: type[T], lite: bool = False, tools: ToolBridge | None = None
     ) -> LLMResult[T]:
         t = self.types
-        model = self.s.gemini_model_lite if lite else self.s.gemini_model
+        model = self.s.gemini_model_lite if lite or time.monotonic() < self.flash_down_until else self.s.gemini_model
         contents: list[Any] = [t.Content(role="user", parts=[t.Part(text=prompt)])]
-        usage = {"in": 0, "out": 0}
+        usage: dict[str, Any] = {"in": 0, "out": 0, "cost": 0.0, "model": model}
         called: list[str] = []
-        started = time.perf_counter()
         base = {"system_instruction": system, "thinking_config": t.ThinkingConfig(thinking_level=t.ThinkingLevel.LOW)}
 
         async with self.sem:
+            started = time.perf_counter()  # model latency only, not time queued for a slot
             if tools and tools.declarations:  # tool loop: the model may look things up before answering
                 decls = [t.FunctionDeclaration(**d) for d in tools.declarations]
                 cfg = t.GenerateContentConfig(**base, tools=[t.Tool(function_declarations=decls)])
                 for _ in range(self.max_tool_rounds):
-                    resp = await self._call(model, contents, cfg, usage)
+                    resp = await self._call(contents, cfg, usage)
                     calls = resp.function_calls or []
                     if not calls:
                         break
@@ -118,7 +124,7 @@ class GeminiLLM:
                 **base, response_mime_type="application/json", response_json_schema=schema.model_json_schema()
             )
             for attempt in range(2):
-                resp = await self._call(model, contents, cfg, usage)
+                resp = await self._call(contents, cfg, usage)
                 try:
                     value = schema.model_validate_json(resp.text or "")
                     break
@@ -139,21 +145,38 @@ class GeminiLLM:
                         )
                     )
 
-        return LLMResult(
+        result = LLMResult(
             value=value,
-            model=model,
+            model=usage["model"],
             tokens_in=usage["in"],
             tokens_out=usage["out"],
             latency_ms=int((time.perf_counter() - started) * 1000),
-            cost_usd=estimate_cost(model, usage["in"], usage["out"]),
+            cost_usd=round(usage["cost"], 6),
             tool_calls=called,
         )
+        log.info(
+            "llm_call",
+            schema=schema.__name__,
+            model=result.model,
+            tokens_in=result.tokens_in,
+            tokens_out=result.tokens_out,
+            latency_ms=result.latency_ms,
+            cost_usd=result.cost_usd,
+            tool_calls=called,
+            failover=result.model != model,
+        )
+        _trace(schema.__name__, system, prompt, result)
+        return result
 
-    async def _call(self, model: str, contents: list[Any], cfg: Any, usage: dict[str, int]) -> Any:
+    async def _call(self, contents: list[Any], cfg: Any, usage: dict[str, Any]) -> Any:
+        """One model call with retries. After FAILOVER_AFTER retryable failures on Flash, fail over to Flash-Lite
+        for this call and open a short circuit breaker so the next calls go straight to Flash-Lite."""
         from google.genai import errors
 
         last: Exception | None = None
         for attempt in range(self.s.gemini_max_retries + 1):
+            model = usage["model"]
+            self.stats["calls"] += 1
             try:
                 resp = await asyncio.wait_for(
                     self.client.aio.models.generate_content(model=model, contents=contents, config=cfg),
@@ -161,8 +184,13 @@ class GeminiLLM:
                 )
                 u = resp.usage_metadata
                 if u:
-                    usage["in"] += u.prompt_token_count or 0
-                    usage["out"] += (u.candidates_token_count or 0) + (u.thoughts_token_count or 0)
+                    t_in, t_out = (
+                        u.prompt_token_count or 0,
+                        (u.candidates_token_count or 0) + (u.thoughts_token_count or 0),
+                    )
+                    usage["in"] += t_in
+                    usage["out"] += t_out
+                    usage["cost"] += estimate_cost(model, t_in, t_out)
                 return resp
             except errors.APIError as exc:
                 if exc.code not in RETRYABLE:
@@ -170,8 +198,33 @@ class GeminiLLM:
                 last = exc
             except (TimeoutError, OSError) as exc:
                 last = exc
+            self.stats["retries"] += 1
+            if attempt + 1 >= FAILOVER_AFTER and model == self.s.gemini_model != self.s.gemini_model_lite:
+                usage["model"] = self.s.gemini_model_lite
+                self.flash_down_until = time.monotonic() + BREAKER_S
+                self.stats["failovers"] += 1
+                continue
             await asyncio.sleep(min(30.0, 2**attempt + random.random()))
         raise LLMUnavailable(f"Gemini unavailable after retries: {last}")
+
+
+def _trace(name: str, system: str, prompt: str, res: LLMResult[Any]) -> None:
+    """Optional Langfuse generation (only if LANGFUSE_* keys are set). Never breaks a run."""
+    if not get_settings().langfuse_enabled:
+        return
+    try:
+        from langfuse import get_client
+
+        with get_client().start_as_current_generation(
+            name=name, model=res.model, input={"system": system, "prompt": prompt}
+        ) as gen:
+            gen.update(
+                output=res.value.model_dump(mode="json"),
+                usage_details={"input": res.tokens_in, "output": res.tokens_out},
+                cost_details={"total": res.cost_usd},
+            )
+    except Exception as exc:  # tracing is optional
+        log.warning("langfuse_error", error=str(exc))
 
 
 class OfflineLLM:

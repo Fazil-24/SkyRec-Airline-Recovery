@@ -150,5 +150,7 @@ async def test_hotels_tools_and_idempotency(fresh_db: Path) -> None:
         v1 = await s.call("issue_meal_voucher", pnr=pnr, amount_aed=120)
         v2 = await s.call("issue_meal_voucher", pnr=pnr, amount_aed=120)
         assert v1["voucher_id"] == v2["voucher_id"] and v2["status"] == "already_issued"
-        with pytest.raises(ToolError, match="already issued"):
-            await s.call("issue_meal_voucher", pnr=pnr, amount_aed=200)
+        up = await s.call("issue_meal_voucher", pnr=pnr, amount_aed=200)  # re-plan raised the entitlement
+        assert up["status"] == "topped_up" and up["topped_up_aed"] == 80
+        down = await s.call("issue_meal_voucher", pnr=pnr, amount_aed=50)  # lowered: no claw-back
+        assert down["status"] == "already_issued" and down["amount_aed"] == 200

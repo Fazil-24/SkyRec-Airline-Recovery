@@ -13,6 +13,7 @@ from langgraph.runtime import Runtime
 from agents.state import LOW_CONFIDENCE, RunContext, RunState, llm_fields, prompt
 from core.llm import LLMUnavailable
 from core.models import Assignment, ExceptionBatchResult, ExceptionChoice, Passenger, Plan, RebookingOption
+from core.rag import get_index
 from core.scenario import ALT_AIRPORT, iso, to_gst
 from core.scoring import sort_key
 
@@ -21,6 +22,12 @@ EXTENDED = timedelta(hours=72)
 CABINS = "FJY"
 UPGRADE = {"Y": "J", "J": "F"}
 EXCEPTION_BATCH = 10
+REASON_QUERIES = {
+    "no_option_24h": "no rebooking option within 24 hours, partner carrier, escalate",
+    "party_split": "booking must be split across flights, keep family and minors together",
+    "assistance_review": "special assistance passenger rebooking, wheelchair medical",
+    "airside_hotel_shortage": "transit passenger without UAE entry, airside hotel full, overnight",
+}
 VALUE = "Gets each booking onto the earliest seat that respects policy, keeping families and connections intact."
 
 
@@ -232,10 +239,18 @@ async def rebooking(state: RunState, runtime: Runtime[RunContext]) -> RunState:
         keys = list(exceptions)
         batches = [keys[i : i + EXCEPTION_BATCH] for i in range(0, len(keys), EXCEPTION_BATCH)]
         instructions = state.get("instructions") or "none"
+        policy = await asyncio.to_thread(
+            get_index().search_many, [REASON_QUERIES[c] for c, _ in exceptions.values()], 3
+        )
 
         async def ask(batch: list[str]) -> tuple[list[str], Any]:
             cases = [case_brief(plans[k], all_pax[k], exceptions[k][0], exceptions[k][1], opts[k], cap) for k in batch]
-            user = f"Supervisor instructions: {instructions}\nCases:\n{json.dumps(cases, indent=1)}"
+            clauses = {h.clause_id: h.text for k in batch for h in policy[REASON_QUERIES[exceptions[k][0]]]}
+            rules = "\n".join(f"- {cid}: {text}" for cid, text in sorted(clauses.items()))
+            user = (
+                f"Supervisor instructions: {instructions}\nRelevant policy clauses (Policy RAG):\n{rules}\n"
+                f"Cases:\n{json.dumps(cases, indent=1)}"
+            )
             try:
                 return batch, await ctx.llm.generate(
                     system=prompt("rebooking"), prompt=user, schema=ExceptionBatchResult, tools=bridge
@@ -301,7 +316,8 @@ async def rebooking(state: RunState, runtime: Runtime[RunContext]) -> RunState:
                     esc.append("FA-CARE-3.4")
                 if by == "llm" and conf < LOW_CONFIDENCE:
                     esc.append("FA-CARE-9.6")
-                fields = share if by == "llm" else {"decided_by": "rules"}
+                # The model call happened (and cost money) even when code rejected its answer: always record spend.
+                fields = {**share, "decided_by": by}
                 updated[k] = plan.model_copy(
                     update={
                         "assignments": assignments,

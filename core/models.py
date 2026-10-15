@@ -144,8 +144,9 @@ class RoomHold(BaseModel):
 class MealVoucher(BaseModel):
     voucher_id: str
     pnr: str
-    amount_aed: int
-    status: Literal["issued", "already_issued"]
+    amount_aed: int = Field(description="Total meal entitlement now covered for the PNR")
+    topped_up_aed: int = 0
+    status: Literal["issued", "already_issued", "topped_up"]
 
 
 # === Agent I/O ===========================================================================================

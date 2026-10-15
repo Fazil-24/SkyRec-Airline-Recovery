@@ -136,6 +136,16 @@ async def test_full_run_with_approval_gate_and_replan(isolated: Path) -> None:
             if p.status in ("draft", "escalated")
         )
 
+        # Approve everything still queued (including round-1 partial batches): settled plans must not be touched,
+        # and re-planned passengers' vouchers are topped up rather than failing.
+        notified_before = {k for k, p in state["plans"].items() if p.status == "notified"}
+        payload = await run_until_pause(
+            run, {"decisions": [{"batch_id": b["batch_id"], "action": "approve"} for b in payload["batches"]]}
+        )
+        state = await run.state()
+        assert not any(p.status == "failed" for p in state["plans"].values())
+        assert all(state["plans"][k].status == "notified" for k in notified_before)
+
         # Stop the run.
         assert await run_until_pause(run, {"decisions": [], "stop": True}) is None
         ledger = run.context.ledger.for_run()

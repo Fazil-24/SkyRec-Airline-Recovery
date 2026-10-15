@@ -177,3 +177,70 @@ Each entry records the context, the options considered, the choice and the busin
 - **Context:** LangGraph re-executes the interrupted node on resume, and checkpointing about 16,000 decisions in state would bloat every checkpoint.
 - **Choice:** Agents write `Decision` rows straight to `runs/ledger.db` and `runs/<run_id>/ledger.jsonl`. IDs are hashes of (run, agent, subject, version), and inserts are `OR IGNORE`, so a re-executed node cannot duplicate rows. This part of Phase 4 was built early because every agent needs it.
 - **Business reason:** There is one audit trail per decision, even across pauses, retries and restarts.
+
+## D-025 Policy RAG grounds and checks the rules; it does not replace them
+
+- **Context:** The brief asks Care to decide entitlements by querying the Policy RAG, with every entitlement citing a clause ID. Letting retrieval pick amounts would make outcomes depend on embedding similarity, which is not auditable.
+- **Options:** (a) the LLM reads retrieved clauses and decides amounts; (b) rules decide and RAG is decoration; (c) rules decide, and RAG grounds, checks and explains.
+- **Choice:** (c).
+  - **Index:** the policy is chunked one clause per chunk (42 chunks), embedded with `gemini-embedding-001` (768-d, RETRIEVAL_DOCUMENT) and stored in `data/policy_index.npz` by `make seed`.
+  - **Per booking:** Care turns the booking's situation into a query, for example "wait over 8 hours overnight, hotel; transit passenger without UAE entry eligibility". All distinct situations are embedded in one batch call. Each care decision records the retrieved clauses and the **agreement rate**: how many rule-cited clauses retrieval also found.
+  - **Drift guard:** a test fails if any clause ID cited in code or prompts is missing from the policy.
+  - **Exception prompts:** rebooking exceptions receive the RAG-retrieved clause text, so Gemini reasons against the actual policy wording.
+  - **Fallback:** with no key or during an embedding outage, retrieval falls back to TF-IDF, so citations never disappear.
+- **Business reason:** Amounts stay deterministic and defensible. The RAG gives auditors the exact clause text behind every entitlement, plus a measurable signal (agreement) that code and policy still match after a policy update.
+
+## D-026 Fail over from Flash to Flash-Lite, with a circuit breaker (found in the first live run)
+
+- **Context:** On 2026-10-14 the first live run met `503 high demand` on `gemini-3.8-flash`, and Flash-Lite answered in up to 44 s. With plain retries, every Flash call spent about 1.7 minutes failing before the rules fallback.
+- **Choice:** After 2 retryable failures on Flash, the same call moves to Flash-Lite. A 120 s circuit breaker then sends new calls straight to Flash-Lite. Results record the model actually used, and cost is computed per model. Rules remain the final fallback (D-019). A unit test covers the fake-outage path.
+- **Business reason:** In a real disruption the model provider is often under load at the same moment the airline is. Degrading to a cheaper, available model keeps planning moving, and the ledger shows exactly which model made each decision.
+
+## D-027 One JSON log per run, PII redacted, metrics derived from logs
+
+- **Choice:** `structlog` writes `runs/<run_id>/run.log.jsonl`. Every line carries `run_id`, `agent` and `step` (bound with contextvars by the graph-node wrapper, so concurrent tool and LLM calls inherit them), plus `tool`, `latency_ms`, tokens and cost.
+  - **Redaction:** a processor masks name, phone and email keys and patterns.
+  - **Metrics:** LLM call counts and costs come from these logs, so they stay correct when a run is paused in the UI and resumed in another process.
+  - **Langfuse:** traces are sent only when `LANGFUSE_*` keys are set; prompts are already PII-free (D-020).
+- **Business reason:** Ops and IT can answer "what happened at 06:12, and what did it cost?" from one file per incident, with no personal data in it.
+
+## D-028 Baseline is a sampled simulation, not a full second run
+
+- **Context:** The brief's baseline handles bookings one at a time, in file order, with the LLM on every booking: about 3,400 sequential Flash calls. On the free tier, and given today's latency, that would take hours and could hit rate limits.
+- **Choice:** `make baseline` measures N real sequential calls (default 30) on the first bookings in file order and extrapolates time, tokens, cost and escalation rate to the full workload. The result is labelled "simulation: N real LLM calls extrapolated to M bookings".
+  - **Optimistic assumptions for the baseline:** no seat conflicts, every non-escalated booking counts as recovered.
+  - **Same for both modes:** human approval time is excluded.
+  - **SkyRec numbers** are measured from the full run.
+- **Business reason:** This gives an honest, reproducible comparison at a cost of cents, with the assumptions written next to the numbers. Optimistic assumptions for the baseline mean any SkyRec advantage is understated, not inflated.
+
+## D-029 Meal vouchers are a running total: top up, never claw back (found in the live re-plan)
+
+- **Context:** In the live extension run, 97 re-planned bookings failed fulfilment. Their meal entitlement changed (for example from AED 120 same-day to AED 80 per night with a hotel), and the voucher tool rejected a second amount.
+- **Choice:** `issue_meal_voucher(pnr, amount_aed)` now takes the booking's *total* entitlement.
+  - **Same total:** the same voucher comes back (idempotent).
+  - **Higher total:** a top-up voucher for the difference is issued.
+  - **Lower total:** nothing changes; the passenger keeps what they already hold.
+- **Business reason:** This matches how airline voucher desks work. A passenger never loses a voucher they were promised, and a re-plan never double-issues one.
+
+## D-030 Approval never touches a plan that is already settled (found in the live re-plan)
+
+- **Context:** After the extension, the approval queue still showed round-1 "partial" batches, so their escalated plans could be approved. Approving such a batch flipped already-notified plans back to `approved`, which would have re-secured and re-messaged them.
+- **Choice:** Approval only acts on plans in `draft` or `escalated`. Approved, fulfilled and notified plans are immutable to batch actions; they change only through a re-plan, which creates a new versioned plan. The graph test now approves everything after an extension and asserts zero fulfilment failures and no re-notification.
+- **Business reason:** Passengers get exactly one message per plan version, so no duplicate "your new flight" texts, a classic complaint driver in real disruptions.
+
+## D-031 Tests are hermetic: no real keys, no network, no spend
+
+- **Context:** The Langfuse 401 errors seen during `pytest` showed that tests were picking up the developer's real `.env`, so the Care step was also calling live embeddings.
+- **Choice:** `tests/conftest.py` blanks `GEMINI_API_KEY` and `LANGFUSE_*` before any project import. Retrieval in tests uses the TF-IDF fallback, and the LLM is scripted.
+- **Business reason:** CI is free, deterministic and safe to run anywhere. Live behaviour is checked deliberately with `make run-cli`, not as a side effect of tests.
+
+## D-032 First measured comparison (2026-10-15): what the numbers say, and do not say
+
+- **Measured:** SkyRec (live run `skyrec-20261014-222052`, during a Flash outage, so on Flash-Lite) planned all 3,435 bookings in **6.1 min**, using **74 LLM calls** at an estimated **$0.74**. 643 plans were routed to a human under named clauses.
+- **Simulated baseline:** 30 real sequential Flash-Lite calls (median 1.1 s each), extrapolated. It plans everything in about **62 min**, using **3,435 LLM calls** at about **$1.31**, and escalates **0** cases.
+- **Reading:** SkyRec is about 10x faster to a full plan and costs about half as much in LLM spend. The bigger difference is governance. The baseline silently auto-decided every case policy reserves for a human (MEDA, no seat within 24h, split families), with no clause citations. On a day when the model answers in 30–90 s rather than 1 s, the baseline's sequential design scales linearly with that delay, while SkyRec's rules-first design barely notices.
+- **Honest caveats, also shown in the Value tab:**
+  - The baseline is a labelled simulation.
+  - Both modes exclude human approval time.
+  - The baseline is given optimistic assumptions (no seat conflicts).
+  - One baseline call stalled for 8.6 h while the laptop slept, so projections use the median.

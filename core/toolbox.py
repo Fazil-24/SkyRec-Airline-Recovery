@@ -15,6 +15,7 @@ from typing import Any
 from mcp import ClientSession
 from mcp.client.stdio import stdio_client
 
+from core.logging import log
 from core.mcp_client import SERVERS, server_params
 
 
@@ -64,7 +65,9 @@ class Toolbox:
         pool = self.sessions[self.owner[tool]]
         result = await pool[self.calls[tool] % len(pool)].call_tool(tool, args)
         self.calls[tool] += 1
-        self.latency_ms[tool] += int((time.perf_counter() - started) * 1000)
+        ms = int((time.perf_counter() - started) * 1000)
+        self.latency_ms[tool] += ms
+        log.info("tool_call", tool=tool, server=self.owner[tool], latency_ms=ms, ok=not result.isError)
         if result.isError:
             raise ToolCallError(" ".join(getattr(c, "text", "") for c in result.content))
         data = result.structuredContent

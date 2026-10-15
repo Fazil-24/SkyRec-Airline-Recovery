@@ -86,6 +86,8 @@ async def approval(state: RunState, runtime: Runtime[RunContext]) -> RunState:
         edits = {e.pnr: e for e in d.edits}
         for k in b.pnrs:
             plan = updated.get(k, plans[k])
+            if plan.status not in ("draft", "escalated"):
+                continue  # already approved, secured or notified in an earlier round: never touch it again
             if d.action == "escalate":
                 updated[k] = plan.model_copy(
                     update={"status": "escalated", "escalations": sorted({*plan.escalations, "duty-manager"})}

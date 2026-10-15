@@ -83,8 +83,8 @@ async def impact(state: RunState, runtime: Runtime[RunContext]) -> RunState:
         "flights": len(flights),
         "pnrs": len(all_plans),
         "passengers": sum(p.party_size for p in all_plans.values()),
-        "by_tier": {TIER_NAMES[t]: n for t, n in sorted(tiers.items())},
-        "transit_without_uae_entry": sum(
+        "bookings_by_tier": {TIER_NAMES[t]: n for t, n in sorted(tiers.items())},
+        "transit_bookings_without_uae_entry": sum(
             1 for v in new_pax.values() if v[0].is_transfer and not v[0].uae_entry_eligible
         ),
         "plans_invalidated_by_replan": len(invalid),
@@ -96,7 +96,7 @@ async def impact(state: RunState, runtime: Runtime[RunContext]) -> RunState:
         summary = [
             f"{stats['flights']} departures inside the closure; {stats['passengers']} passengers on {stats['pnrs']} bookings.",
             f"Priority: {tiers.get(1, 0)} UM, {tiers.get(2, 0)} assistance, {tiers.get(3, 0)} long-haul connection bookings.",
-            f"{stats['transit_without_uae_entry']} transit bookings cannot leave the airport: airside capacity is the constraint.",
+            f"{stats['transit_bookings_without_uae_entry']} transit bookings cannot leave the airport: airside capacity is the constraint.",
         ]
         fields = {"decided_by": "rules"}
     decisions.append(

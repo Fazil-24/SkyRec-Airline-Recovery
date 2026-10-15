@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 from collections import Counter
 from datetime import timedelta
@@ -10,6 +11,7 @@ from langgraph.runtime import Runtime
 
 from agents.state import RunContext, RunState
 from core.models import Entitlement, HotelOption, Passenger, Plan
+from core.rag import get_index
 from core.scenario import ALT_AIRPORT, HUB, to_gst
 
 COST_ESCALATION_AED = 3000  # FA-CARE-9.4
@@ -134,6 +136,39 @@ def entitlements(
     return ents, esc, shortage
 
 
+def situation(plan: Plan, pax: list[Passenger]) -> str:
+    """Plain-language description of a booking's care situation, used as the Policy RAG query."""
+    if not plan.new_dep:
+        return "No rebooking option found within 24 hours; escalate to duty manager"
+    orig, new = to_gst(plan.original_dep), to_gst(plan.new_dep)
+    hours = (new - orig).total_seconds() / 3600
+    overnight = new.date() > orig.date() or new.hour >= 22
+    parts = [
+        "wait under 2 hours"
+        if hours < 2
+        else "wait 2 to 6 hours for meals"
+        if hours < 6
+        else "wait over 6 hours"
+        if hours < 8
+        else "wait over 8 hours overnight, hotel"
+        if overnight
+        else "wait over 8 hours same day"
+    ]
+    if any(p.is_transfer and not p.uae_entry_eligible for p in pax):
+        parts.append("transit passenger without UAE entry eligibility")
+    if pax[0].home_base_auh:
+        parts.append("passenger lives in Abu Dhabi")
+    if plan.cabin in ("F", "J") or any(p.loyalty_tier == "platinum" for p in pax):
+        parts.append("premium cabin or Platinum member")
+    if any(a.origin == ALT_AIRPORT for a in plan.assignments):
+        parts.append("rebooked from Dubai DXB")
+    if any(p.assistance != "none" for p in pax):
+        parts.append("special assistance passenger")
+    if any(p.unaccompanied_minor for p in pax):
+        parts.append("unaccompanied minor")
+    return "; ".join(parts)
+
+
 async def care(state: RunState, runtime: Runtime[RunContext]) -> RunState:
     ctx = runtime.context
     plans, all_pax = state["plans"], state["pax"]
@@ -145,10 +180,20 @@ async def care(state: RunState, runtime: Runtime[RunContext]) -> RunState:
             for e in p.entitlements:
                 if e.kind == "hotel" and e.hotel_id:
                     rooms_left[e.hotel_id] -= rooms_for(all_pax[k])
-    updated, decisions, shortage = {}, [], []
+    index = get_index()
+    queries = {k: situation(plans[k], all_pax[k]) for k in todo}
+    hits = await asyncio.to_thread(index.search_many, list(queries.values()), 6)
+    updated, decisions, shortage, agreement = {}, [], [], []
     for k in sorted(todo, key=lambda k: (plans[k].priority.tier, plans[k].original_dep, k)):
         plan, pax = plans[k], all_pax[k]
         ents, esc, short = entitlements(plan, pax, hotels, rooms_left)
+        cited = sorted({e.clause for e in ents} | set(esc))
+        retrieved = [h.clause_id for h in hits[queries[k]]]
+        if drift := index.check(cited):  # code cites a clause the policy no longer contains
+            esc = [*esc, "policy-drift"]
+        found = [c for c in cited if c in retrieved]
+        if cited:
+            agreement.append(len(found) / len(cited))
         if short:
             shortage.append(k)
         escalations = sorted(set(plan.escalations) | set(esc))
@@ -169,8 +214,13 @@ async def care(state: RunState, runtime: Runtime[RunContext]) -> RunState:
                 key=f"v{plan.version}-{state.get('rework_rounds', 0)}",
                 inputs_summary=f"wait {(to_gst(plan.new_dep) - to_gst(plan.original_dep)) if plan.new_dep else 'n/a'}, "
                 f"{len(pax)} pax, cabin {plan.cabin}",
-                rationale=f"Care cost AED {cost}" + (f"; escalate {', '.join(esc)}" if esc else ""),
-                policy_citations=sorted({e.clause for e in ents} | set(esc)),
+                rationale=f"Care cost AED {cost}"
+                + (f"; escalate {', '.join(esc)}" if esc else "")
+                + f". Policy RAG ({hits[queries[k]][0].method}) for '{queries[k]}': top {', '.join(retrieved[:4])};"
+                f" {len(found)}/{len(cited)} cited clauses retrieved"
+                + (f"; missing from policy: {drift}" if drift else ""),
+                policy_citations=cited,
+                confidence=1.0 if not cited or len(found) == len(cited) else 0.9,
                 business_value=VALUE,
             )
         )
@@ -180,6 +230,7 @@ async def care(state: RunState, runtime: Runtime[RunContext]) -> RunState:
         "care_cost_aed": sum(p.care_cost_aed for p in updated.values()),
         "hotel_bookings": sum(any(e.kind == "hotel" for e in p.entitlements) for p in updated.values()),
         "airside_shortage": len(shortage),
+        "rag_agreement": round(sum(agreement) / len(agreement), 3) if agreement else None,
         "rooms_left": dict(rooms_left),
     }
     can_rework = state.get("rework_rounds", 0) < 1

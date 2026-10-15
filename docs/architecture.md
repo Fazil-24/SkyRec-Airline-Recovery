@@ -32,7 +32,7 @@ Closure event ──► Supervisor (LangGraph) ──► Ops UI (Streamlit)
 | Passenger priority | rules (`core/scoring.py`) | It must be auditable and reproducible. |
 | Default rebooking | rules | Earliest same-cabin option that protects the connection. |
 | Rebooking exceptions | LLM (Flash) | Needs judgement, and the LLM must explain its choice. |
-| Hotel, meal and transport entitlement | rules plus RAG citation | Every amount maps to a clause ID. |
+| Hotel, meal and transport entitlement | rules, grounded by Policy RAG | Every amount maps to a clause ID. RAG retrieves the clause text and checks agreement (D-025). |
 | Approve, edit or escalate | human | Accountability stays with ops. |
 | Message text | LLM (Flash-Lite) | Language only. Names, flights and times are filled from data. |
 

@@ -20,6 +20,7 @@ from core import models
 from core.config import get_settings
 from core.ledger import Ledger
 from core.llm import LLM
+from core.logging import start_run_log
 from core.toolbox import Toolbox
 
 # Explicit allow-list for checkpoint deserialisation: only our own Pydantic state models.
@@ -68,6 +69,7 @@ async def open_run(run_id: str, llm: LLM) -> AsyncIterator[RunHandle]:
     if not db.exists():
         shutil.copy(s.db_path, db)
     ledger = Ledger(s.runs_dir, run_id)
+    start_run_log(run_id, run_dir)
     try:
         async with aiosqlite.connect(run_dir / "checkpoints.db") as conn, Toolbox.open(db) as box:
             saver = AsyncSqliteSaver(conn, serde=SERDE)
